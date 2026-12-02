@@ -141,7 +141,7 @@ body.menu-open{overflow:hidden;}
 
 /* «Популярные чаи» на главной — та же карточка, обычной сеткой в 2
    колонки на телефоне, сколько влезет по ширине — на широком экране. */
-#home-products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+#home-products,#home-products2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 
 @media (min-width:720px){
   /* На десктопе карточка держит фиксированную ширину ~210px — за счёт
@@ -160,7 +160,7 @@ body.menu-open{overflow:hidden;}
   .mini-price-w{font-size:9.5px;}
   .mini-price-p{font-size:13px;}
   .mini-buy{padding:8px 6px;font-size:12px;margin-top:5px;}
-  #home-products{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;}
+  #home-products,#home-products2{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;}
   #chat-mini-cards > a.mini-card-link{flex:0 0 210px;}
   #chat-quick-actions{flex-direction:row;align-items:center;gap:10px;}
   #chat-quick-replies{overflow-x:visible;flex-wrap:wrap;}

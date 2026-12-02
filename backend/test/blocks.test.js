@@ -129,6 +129,20 @@ test('Блоки сайта', async (t) => {
     assert.deepEqual(r.body.current.showcase.items, [{ type: 'tea', id: 'longjing' }]);
   });
 
+  await t.test('вторая витрина: по умолчанию выключена, настраивается так же, как первая', async () => {
+    const def = (await cfg()).showcase2;
+    assert.equal(def.enabled, false);
+    const first = (await cfg()).showcase;
+    const r = await save('showcase2', { enabled: true, title: 'К Новому году', description: '', source: 'manual', categoryId: null, items: [{ type: 'category', id: 'puer' }, { type: 'tea', id: 'baimudan' }], limit: 4, showAllCard: false });
+    assert.equal(r.status, 200);
+    const out = (await s.api('GET', '/site-config/showcase2')).body;
+    assert.deepEqual(out.items.map((x) => x.type), ['category', 'tea']);
+    assert.equal(out.items[1].tea.id, 'baimudan');
+    assert.deepEqual((await cfg()).showcase, first, 'первая витрина не изменилась');
+    await save('showcase2', { ...(await cfg()).showcase2, source: 'category', categoryId: 'green' });
+    assert.deepEqual((await s.api('GET', '/site-config/showcase2')).body.teas.map((x) => x.id), ['longjing']);
+  });
+
   await t.test('гильдия и подвал выключаются', async () => {
     await save('guild', { enabled: false });
     assert.equal((await cfg()).guild.enabled, false);

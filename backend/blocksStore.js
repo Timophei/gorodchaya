@@ -11,7 +11,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const BLOCKS_PATH = process.env.BLOCKS_STORE_PATH || path.join(DATA_DIR, 'site-blocks.json');
 const HISTORY_MAX = 30;
 
-const BLOCK_NAMES = { header: 'Шапка', chat: 'Главный чат', productChat: 'Чат в карточке товара', showcase: 'Первая витрина', guild: 'Чайная гильдия', footer: 'Подвал' };
+const BLOCK_NAMES = { header: 'Шапка', chat: 'Главный чат', productChat: 'Чат в карточке товара', showcase: 'Первая витрина', showcase2: 'Вторая витрина', guild: 'Чайная гильдия', footer: 'Подвал' };
 
 function defaults() {
   return {
@@ -63,6 +63,18 @@ function defaults() {
       limit: 4,
       showAllCard: true,
     },
+    // Вторая витрина — под первой, те же настройки. По умолчанию выключена.
+    showcase2: {
+      enabled: false,
+      title: 'Вторая витрина',
+      description: '',
+      source: 'manual',
+      categoryId: null,
+      teaIds: [],
+      items: [],
+      limit: 4,
+      showAllCard: false,
+    },
     guild: { enabled: true },
     footer: {
       enabled: true,
@@ -93,8 +105,10 @@ function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(BLOCKS_PATH, 'utf8'));
     const current = merge(defaults(), raw.current || {});
-    const sc = current.showcase;
-    if (!sc.items.length && sc.teaIds.length) sc.items = sc.teaIds.map((id) => ({ type: 'tea', id }));
+    for (const key of ['showcase', 'showcase2']) {
+      const sc = current[key];
+      if (!sc.items.length && sc.teaIds.length) sc.items = sc.teaIds.map((id) => ({ type: 'tea', id }));
+    }
     return { current, history: Array.isArray(raw.history) ? raw.history : [] };
   } catch {
     return { current: defaults(), history: [] };

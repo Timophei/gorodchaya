@@ -954,8 +954,9 @@ app.get('/api/site-config', (_req, res) => {
 
 // Чаи первой витрины — по выбранному источнику. Выключенная категория — пусто
 // (витрина тогда скрывается).
-app.get('/api/site-config/showcase', (req, res) => {
-  const sc = blocks.get().showcase;
+// Витрины главной: /showcase — первая, /showcase2 — вторая; устроены одинаково.
+app.get(['/api/site-config/showcase', '/api/site-config/showcase2'], (req, res) => {
+  const sc = blocks.get()[req.path.endsWith('showcase2') ? 'showcase2' : 'showcase'];
   const sorted = store.getAll().slice().sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || (a.name || '').localeCompare(b.name || '', 'ru'));
   let teas = [];
   let category = null;
@@ -996,6 +997,18 @@ app.get('/api/admin/site-config', requireApiKey, (_req, res) => {
 
 const Txt = (max) => z.string().trim().max(max);
 const UrlOrEmpty = z.string().trim().max(500).refine((v) => v === '' || /^https?:\/\//i.test(v), 'ссылка должна начинаться с http:// или https://');
+const ShowcaseSchema = z.object({
+    enabled: z.boolean(),
+    title: Txt(80).min(1),
+    description: Txt(300),
+    source: z.enum(['featured', 'category', 'manual']),
+    categoryId: z.string().max(60).nullable(),
+    teaIds: z.array(z.string().max(100)).max(24).optional().default([]),
+    items: z.array(z.object({ type: z.enum(['category', 'tea']), id: z.string().max(100) })).max(24).optional(),
+    limit: z.coerce.number().int().min(1).max(12),
+    showAllCard: z.boolean(),
+  });
+
 const BlockSchemas = {
   header: z.object({
     logoUrl: z.union([z.null(), z.string().max(300).regex(/^assets\/[A-Za-z0-9/_.-]+$/, 'логотип загружается кнопкой')]),
@@ -1016,17 +1029,8 @@ const BlockSchemas = {
     greeting: Txt(500).min(1),
     chips: z.array(z.object({ label: Txt(40).min(1), text: Txt(300) })).max(6),
   }),
-  showcase: z.object({
-    enabled: z.boolean(),
-    title: Txt(80).min(1),
-    description: Txt(300),
-    source: z.enum(['featured', 'category', 'manual']),
-    categoryId: z.string().max(60).nullable(),
-    teaIds: z.array(z.string().max(100)).max(24).optional().default([]),
-    items: z.array(z.object({ type: z.enum(['category', 'tea']), id: z.string().max(100) })).max(24).optional(),
-    limit: z.coerce.number().int().min(1).max(12),
-    showAllCard: z.boolean(),
-  }),
+  showcase: ShowcaseSchema,
+  showcase2: ShowcaseSchema,
   guild: z.object({ enabled: z.boolean() }),
   footer: z.object({
     enabled: z.boolean(),
@@ -1080,7 +1084,7 @@ app.post('/api/admin/site-config/:block', requireApiKey, (req, res) => {
   const d = blocks.defaults();
   if (req.params.block === 'header') v.menu = keepKnown(v.menu, d.header.menu);
   if (req.params.block === 'footer') v.nav = keepKnown(v.nav, d.footer.nav);
-  if (req.params.block === 'showcase') {
+  if (req.params.block === 'showcase' || req.params.block === 'showcase2') {
     if (v.source === 'category') {
       const c = v.categoryId && store.getCategory(v.categoryId);
       if (!c || !c.active) return res.status(400).json({ error: 'validation_failed', details: [{ path: ['categoryId'], message: 'Выберите активную категорию' }] });

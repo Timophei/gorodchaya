@@ -9,12 +9,13 @@ declare(strict_types=1);
  * версии можно откатиться. Данные — в бэкенде (data/site-blocks.json).
  */
 
-const BLOCKS_ORDER = ['header', 'chat', 'productChat', 'showcase', 'guild', 'footer'];
+const BLOCKS_ORDER = ['header', 'chat', 'productChat', 'showcase', 'showcase2', 'guild', 'footer'];
 const BLOCKS_HINTS = [
     'header' => 'Логотип, пункты меню (порядок, названия, видимость), цитата справа.',
     'chat' => 'Приветствие мастера, быстрые кнопки под полем ввода, кнопка «в каталог».',
     'productChat' => 'Чат с мастером справа от цены на странице каждого чая: заголовок, приветствие, быстрые вопросы.',
     'showcase' => 'Заголовок, описание и какие чаи показать: популярные, категория или вручную.',
+    'showcase2' => 'Ещё одна витрина под первой — настраивается так же: категории, чаи, заголовок.',
     'guild' => 'Баннер «Чайная гильдия» на главной.',
     'footer' => 'Пункты подвала, контакты, соцсети, реквизиты.',
 ];
@@ -45,7 +46,7 @@ function blocksHandle(): array
             exit;
         };
         $res = null;
-        if ($action === 'toggle' && in_array($p['block'] ?? '', ['chat', 'productChat', 'showcase', 'guild', 'footer'], true)) {
+        if ($action === 'toggle' && in_array($p['block'] ?? '', ['chat', 'productChat', 'showcase', 'showcase2', 'guild', 'footer'], true)) {
             $b = (string) $p['block'];
             $body = $cfg[$b];
             $body['enabled'] = ($p['enabled'] ?? '') === '1';
@@ -83,7 +84,7 @@ function blocksHandle(): array
     $state['cfg'] = $cfg;
     $state['history'] = $r['data']['history'] ?? [];
     $state['names'] = $r['data']['names'] ?? [];
-    if ($block === 'showcase') {
+    if ($block === 'showcase' || $block === 'showcase2') {
         $t = ordersApiRequest('GET', '/teas');
         $state['teas'] = $t['ok'] && is_array($t['data']) ? $t['data'] : [];
         usort($state['teas'], static fn ($a, $b) => strcmp((string) ($a['name'] ?? ''), (string) ($b['name'] ?? '')));
@@ -149,6 +150,7 @@ function blocksBodyFromPost(string $block, array $p, array $cur): array
                 'chips' => $chips,
             ];
         case 'showcase':
+        case 'showcase2':
             // Карточки «вручную»: строки вида category:<id> / tea:<id>, порядок — как в форме.
             $items = [];
             foreach ((array) ($p['items'] ?? []) as $raw) {
@@ -376,14 +378,19 @@ function blocksFormProductChat(array $c, array $state): void
     <?php
 }
 
-function blocksFormShowcase(array $c, array $state): void
+function blocksFormShowcase2(array $c, array $state): void
+{
+    blocksFormShowcase($c, $state, 'showcase2');
+}
+
+function blocksFormShowcase(array $c, array $state, string $key = 'showcase'): void
 {
     $src = $c['source'] ?? 'featured';
     ?>
-    <form method="post" action="?tab=blocks&b=showcase" data-showcase-form>
+    <form method="post" action="?tab=blocks&b=<?= esc($key) ?>" data-showcase-form>
       <input type="hidden" name="action" value="save">
       <section class="set-card">
-        <h2>Первая витрина</h2>
+        <h2><?= $key === 'showcase2' ? 'Вторая витрина' : 'Первая витрина' ?></h2>
         <label class="f-check"><input type="checkbox" name="enabled" <?= !empty($c['enabled']) ? 'checked' : '' ?>> Показывать на главной</label>
         <div class="set-grid" style="margin-top:10px;">
           <label>Заголовок<input name="title" value="<?= esc($c['title'] ?? '') ?>" maxlength="80" required></label>
