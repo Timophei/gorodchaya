@@ -20,7 +20,7 @@
 <meta name="twitter:image" content="https://gorodchaya.ru/assets/og-share.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,500;1,600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=24">
+<link rel="stylesheet" href="assets/style.css?v=25">
 
 <!-- Yandex.Metrika counter -->
 <script type="text/javascript">
@@ -113,7 +113,7 @@
 </main>
 
 <div id="site-footer"></div>
-<script src="assets/common.js?v=24"></script>
+<script src="assets/common.js?v=25"></script>
 <script>
 (function () {
   var CG = window.ChayGorod;
@@ -530,8 +530,8 @@
     document.getElementById('home-products').innerHTML = '<div class="state-msg error">Не удалось загрузить каталог. Попробуйте обновить страницу.</div>';
   });
 
-  // Карточка категории на витрине: её фото, название, описание и сколько в ней
-  // чаёв; ведёт на страницу категории /catalog/<id>.
+  // Карточка категории на витрине: фото на всю карточку, поверх — сколько в
+  // ней чаёв и название; ведёт на страницу категории /catalog/<id>.
   function categoryCardHtml(c) {
     var photo = c.imageUrl
       ? 'background-image:url(\'' + CG.escapeHtml(c.imageUrl) + '\')'
@@ -544,7 +544,6 @@
       '<div class="cat-card-body">' +
       '<div class="cat-card-kicker">Категория · ' + n + ' ' + word + '</div>' +
       '<div class="cat-card-name serif">' + CG.escapeHtml(c.name) + '</div>' +
-      (c.description ? '<div class="cat-card-desc">' + CG.escapeHtml(c.description) + '</div>' : '') +
       '<div class="cat-card-go">Смотреть все <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></div>' +
       '</div></a>'
     );
