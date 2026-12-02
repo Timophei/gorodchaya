@@ -107,6 +107,28 @@ test('Блоки сайта', async (t) => {
     assert.deepEqual((await shown()).teas.map((x) => x.id), ['baimudan', 'longjing']);
   });
 
+  await t.test('витрина: вручную вперемешку — категория с фото и описанием, рядом чай', async () => {
+    await s.api('POST', '/admin/categories', { key: true, body: { id: 'green', name: 'Зелёный чай', description: '<p>Свежие весенние чаи.</p>' } });
+    const r = await showcase({ source: 'manual', items: [{ type: 'category', id: 'green' }, { type: 'tea', id: 'shupuer' }, { type: 'tea', id: 'nope' }, { type: 'category', id: 'green' }] });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.current.showcase.items, [{ type: 'category', id: 'green' }, { type: 'tea', id: 'shupuer' }], 'несуществующее и повторы отброшены');
+    const out = await shown();
+    assert.equal(out.items[0].type, 'category');
+    assert.equal(out.items[0].category.name, 'Зелёный чай');
+    assert.equal(out.items[0].category.description, 'Свежие весенние чаи.');
+    assert.equal(out.items[0].category.count, 1);
+    assert.equal(out.items[1].tea.id, 'shupuer');
+    // Выключенная категория с витрины пропадает, чай остаётся.
+    await s.api('POST', '/admin/categories', { key: true, body: { id: 'green', name: 'Зелёный чай', active: false } });
+    assert.deepEqual((await shown()).items.map((x) => x.type), ['tea']);
+    await s.api('POST', '/admin/categories', { key: true, body: { id: 'green', name: 'Зелёный чай', active: true } });
+  });
+
+  await t.test('витрина: старый формат teaIds превращается в карточки чаёв', async () => {
+    const r = await showcase({ source: 'manual', teaIds: ['longjing'] });
+    assert.deepEqual(r.body.current.showcase.items, [{ type: 'tea', id: 'longjing' }]);
+  });
+
   await t.test('гильдия и подвал выключаются', async () => {
     await save('guild', { enabled: false });
     assert.equal((await cfg()).guild.enabled, false);

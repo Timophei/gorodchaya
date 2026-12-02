@@ -963,9 +963,31 @@ app.get('/api/site-config/showcase', (req, res) => {
   else if (sc.source === 'category') {
     const c = sc.categoryId && store.getCategory(sc.categoryId);
     if (c && c.active) { category = { id: c.id, name: c.name }; teas = sorted.filter((t) => store.teaCategories(t).includes(c.id)); }
-  } else teas = sc.teaIds.map((id) => store.getById(id)).filter(Boolean);
+  } else {
+    // Вручную: вперемешку категории и чаи, в заданном порядке. Выключенные
+    // категории и пропавшие чаи пропускаем.
+    const counts = categoryCounts();
+    const items = [];
+    for (const it of (sc.items && sc.items.length ? sc.items : sc.teaIds.map((id) => ({ type: 'tea', id })))) {
+      if (items.length >= sc.limit) break;
+      if (it.type === 'category') {
+        const c = store.getCategory(it.id);
+        if (!c || !c.active) continue;
+        items.push({ type: 'category', category: {
+          id: c.id, name: c.name, imageUrl: c.imageUrl || null, count: counts.get(c.id) || 0,
+          description: String(c.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220),
+        } });
+      } else {
+        const t = store.getById(it.id);
+        if (t) items.push({ type: 'tea', tea: publicTea(withMinPrice(t), req) });
+      }
+    }
+    res.set('Cache-Control', 'no-cache');
+    return res.json({ category: null, items, teas: items.filter((x) => x.type === 'tea').map((x) => x.tea) });
+  }
   res.set('Cache-Control', 'no-cache');
-  res.json({ category, teas: teas.slice(0, sc.limit).map((t) => publicTea(withMinPrice(t), req)) });
+  const list = teas.slice(0, sc.limit).map((t) => publicTea(withMinPrice(t), req));
+  res.json({ category, items: list.map((tea) => ({ type: 'tea', tea })), teas: list });
 });
 
 app.get('/api/admin/site-config', requireApiKey, (_req, res) => {
@@ -1000,7 +1022,8 @@ const BlockSchemas = {
     description: Txt(300),
     source: z.enum(['featured', 'category', 'manual']),
     categoryId: z.string().max(60).nullable(),
-    teaIds: z.array(z.string().max(100)).max(24),
+    teaIds: z.array(z.string().max(100)).max(24).optional().default([]),
+    items: z.array(z.object({ type: z.enum(['category', 'tea']), id: z.string().max(100) })).max(24).optional(),
     limit: z.coerce.number().int().min(1).max(12),
     showAllCard: z.boolean(),
   }),
@@ -1062,7 +1085,10 @@ app.post('/api/admin/site-config/:block', requireApiKey, (req, res) => {
       const c = v.categoryId && store.getCategory(v.categoryId);
       if (!c || !c.active) return res.status(400).json({ error: 'validation_failed', details: [{ path: ['categoryId'], message: 'Выберите активную категорию' }] });
     }
-    v.teaIds = v.teaIds.filter((id) => store.getById(id));
+    if (!v.items) v.items = v.teaIds.map((id) => ({ type: 'tea', id }));
+    v.items = v.items.filter((it, i, a) => (it.type === 'category' ? store.getCategory(it.id) : store.getById(it.id))
+      && a.findIndex((x) => x.type === it.type && x.id === it.id) === i);
+    v.teaIds = v.items.filter((it) => it.type === 'tea').map((it) => it.id);
   }
   const cfg = blocks.updateBlock(req.params.block, v);
   res.json({ current: cfg, history: blocks.history() });

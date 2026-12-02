@@ -149,17 +149,20 @@ function blocksBodyFromPost(string $block, array $p, array $cur): array
                 'chips' => $chips,
             ];
         case 'showcase':
-            $order = array_filter(array_map('trim', explode(',', (string) ($p['teaOrder'] ?? ''))));
-            $picked = array_map('strval', (array) ($p['teaIds'] ?? []));
-            // Порядок — как отмечали (скрытое поле), отмеченные без порядка — в конец.
-            $teaIds = array_values(array_unique(array_merge(array_values(array_intersect($order, $picked)), $picked)));
+            // Карточки «вручную»: строки вида category:<id> / tea:<id>, порядок — как в форме.
+            $items = [];
+            foreach ((array) ($p['items'] ?? []) as $raw) {
+                if (is_string($raw) && preg_match('/^(category|tea):(.{1,100})$/u', $raw, $m)) {
+                    $items[] = ['type' => $m[1], 'id' => $m[2]];
+                }
+            }
             return [
                 'enabled' => isset($p['enabled']),
                 'title' => $txt('title'),
                 'description' => $txt('description'),
                 'source' => in_array($p['source'] ?? '', ['featured', 'category', 'manual'], true) ? $p['source'] : 'featured',
                 'categoryId' => $txt('categoryId') ?: null,
-                'teaIds' => $teaIds,
+                'items' => $items,
                 'limit' => max(1, min(12, (int) ($p['limit'] ?? 4))),
                 'showAllCard' => isset($p['showAllCard']),
             ];
@@ -376,23 +379,21 @@ function blocksFormProductChat(array $c, array $state): void
 function blocksFormShowcase(array $c, array $state): void
 {
     $src = $c['source'] ?? 'featured';
-    $picked = (array) ($c['teaIds'] ?? []);
     ?>
     <form method="post" action="?tab=blocks&b=showcase" data-showcase-form>
       <input type="hidden" name="action" value="save">
-      <input type="hidden" name="teaOrder" value="<?= esc(implode(',', $picked)) ?>" data-tea-order>
       <section class="set-card">
         <h2>Первая витрина</h2>
         <label class="f-check"><input type="checkbox" name="enabled" <?= !empty($c['enabled']) ? 'checked' : '' ?>> Показывать на главной</label>
         <div class="set-grid" style="margin-top:10px;">
           <label>Заголовок<input name="title" value="<?= esc($c['title'] ?? '') ?>" maxlength="80" required></label>
-          <label>Сколько чаёв показать<input name="limit" type="number" min="1" max="12" value="<?= (int) ($c['limit'] ?? 4) ?>"></label>
+          <label>Сколько карточек показать<input name="limit" type="number" min="1" max="12" value="<?= (int) ($c['limit'] ?? 4) ?>"></label>
           <label class="wide">Описание<input name="description" value="<?= esc($c['description'] ?? '') ?>" maxlength="300"></label>
           <label class="wide f-check"><span><input type="checkbox" name="showAllCard" <?= !empty($c['showAllCard']) ? 'checked' : '' ?>> Плитка «Весь каталог» в конце ряда</span></label>
         </div>
       </section>
       <section class="set-card">
-        <h2>Какие чаи</h2>
+        <h2>Что показать</h2>
         <label class="blk-src"><input type="radio" name="source" value="featured" <?= $src === 'featured' ? 'checked' : '' ?>> <b>Популярные</b> — отмеченные «Показывать в „Популярных“» в карточке чая</label>
         <label class="blk-src"><input type="radio" name="source" value="category" <?= $src === 'category' ? 'checked' : '' ?>> <b>Категория</b> —
           <select name="categoryId">
@@ -403,14 +404,45 @@ function blocksFormShowcase(array $c, array $state): void
           </select>
           <span class="set-hint">ссылки «Смотреть все» поведут на страницу категории</span>
         </label>
-        <label class="blk-src"><input type="radio" name="source" value="manual" <?= $src === 'manual' ? 'checked' : '' ?>> <b>Вручную</b> — отметьте чаи ниже; порядок — как отмечали</label>
-        <div class="cat-teas" data-manual style="margin-top:8px;">
-          <?php foreach ($state['teas'] as $t): ?>
-            <label class="cat-tea"><input type="checkbox" name="teaIds[]" value="<?= esc($t['id']) ?>" <?= in_array($t['id'], $picked, true) ? 'checked' : '' ?>> <?= esc($t['name'] ?? '') ?>
-              <span class="set-hint"><?= esc($t['categoryLabel'] ?? '') ?></span>
-              <?php $pos = array_search($t['id'], $picked, true); ?><b class="blk-pos" data-pos="<?= esc($t['id']) ?>"><?= $pos !== false ? '№' . ($pos + 1) : '' ?></b></label>
+        <label class="blk-src"><input type="radio" name="source" value="manual" <?= $src === 'manual' ? 'checked' : '' ?>> <b>Вручную</b> — категории и чаи вперемешку, в своём порядке. Категория — большая карточка на две колонки: её фото, название, описание и ссылка на страницу категории.</label>
+        <?php
+          $catById = [];
+          foreach ($state['categories'] as $cat) { $catById[$cat['id']] = $cat; }
+          $teaById = [];
+          foreach ($state['teas'] as $t) { $teaById[$t['id']] = $t; }
+          $items = (array) ($c['items'] ?? []);
+          if (!$items) { foreach ((array) ($c['teaIds'] ?? []) as $tid) { $items[] = ['type' => 'tea', 'id' => $tid]; } }
+        ?>
+        <div class="blk-rows sc-items" data-rows data-sc-items>
+          <?php foreach ($items as $it): ?>
+            <?php
+              $isCat = ($it['type'] ?? '') === 'category';
+              $obj = $isCat ? ($catById[$it['id']] ?? null) : ($teaById[$it['id']] ?? null);
+              if ($obj === null) { continue; }
+            ?>
+            <div class="blk-item" data-row>
+              <input type="hidden" name="items[]" value="<?= esc(($isCat ? 'category:' : 'tea:') . $it['id']) ?>">
+              <span class="sc-kind<?= $isCat ? ' cat' : '' ?>"><?= $isCat ? 'категория' : 'чай' ?></span>
+              <span class="sc-name"><?= esc($obj['name'] ?? '') ?><?= $isCat && empty($obj['active']) ? ' <span class="badge">выключена — не покажется</span>' : '' ?><?= $isCat && empty($obj['imageUrl']) ? ' <span class="set-hint">· нет фото — загрузите во вкладке «Категории»</span>' : '' ?></span>
+              <span class="blk-move"><button type="button" data-up>↑</button><button type="button" data-down>↓</button><button type="button" data-del title="Убрать">✕</button></span>
+            </div>
           <?php endforeach; ?>
         </div>
+        <div class="sc-add">
+          <select data-sc-add="category">
+            <option value="">+ категория…</option>
+            <?php foreach ($state['categories'] as $cat): ?>
+              <option value="<?= esc($cat['id']) ?>" <?= empty($cat['active']) ? 'disabled' : '' ?>><?= esc($cat['name']) ?> (<?= (int) $cat['count'] ?>)</option>
+            <?php endforeach; ?>
+          </select>
+          <select data-sc-add="tea">
+            <option value="">+ чай…</option>
+            <?php foreach ($state['teas'] as $t): ?>
+              <option value="<?= esc($t['id']) ?>"><?= esc($t['name'] ?? '') ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <p class="set-hint">«Сколько показать» считает карточки (категория — одна карточка, хоть и широкая).</p>
       </section>
       <button class="btn" type="submit">Сохранить</button>
     </form>
@@ -521,23 +553,27 @@ function blocksScript(): string
       renumber(box);
     });
   });
-  // Витрина «вручную»: порядок — как отмечали.
+  // Витрина «вручную»: добавить категорию или чай строкой в конец списка.
   var form = document.querySelector('[data-showcase-form]');
   if (form) {
-    var orderEl = form.querySelector('[data-tea-order]');
-    var order = orderEl.value ? orderEl.value.split(',') : [];
-    var paint = function () {
-      form.querySelectorAll('[data-pos]').forEach(function (el) {
-        var i = order.indexOf(el.getAttribute('data-pos'));
-        el.textContent = i === -1 ? '' : '№' + (i + 1);
-      });
-      orderEl.value = order.join(',');
-    };
-    form.querySelectorAll('[data-manual] input[type=checkbox]').forEach(function (cb) {
-      cb.addEventListener('change', function () {
-        order = order.filter(function (x) { return x !== cb.value; });
-        if (cb.checked) { order.push(cb.value); form.querySelector('input[name=source][value=manual]').checked = true; }
-        paint();
+    var box = form.querySelector('[data-sc-items]');
+    var esc = function (t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; };
+    form.querySelectorAll('[data-sc-add]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        if (!sel.value) return;
+        var kind = sel.getAttribute('data-sc-add');
+        var key = kind + ':' + sel.value;
+        var dup = Array.prototype.some.call(box.querySelectorAll('input[name="items[]"]'), function (i) { return i.value === key; });
+        if (!dup) {
+          var name = sel.options[sel.selectedIndex].text.replace(/ \(\d+\)$/, '');
+          box.insertAdjacentHTML('beforeend',
+            '<div class="blk-item" data-row><input type="hidden" name="items[]" value="' + esc(key) + '">' +
+            '<span class="sc-kind' + (kind === 'category' ? ' cat' : '') + '">' + (kind === 'category' ? 'категория' : 'чай') + '</span>' +
+            '<span class="sc-name">' + esc(name) + '</span>' +
+            '<span class="blk-move"><button type="button" data-up>↑</button><button type="button" data-down>↓</button><button type="button" data-del title="Убрать">✕</button></span></div>');
+        }
+        sel.value = '';
+        form.querySelector('input[name=source][value=manual]').checked = true;
       });
     });
     form.querySelector('select[name=categoryId]').addEventListener('change', function () {
@@ -576,7 +612,13 @@ function blocksCss(): string
   .blk-src { display: block; font-size: 13.5px; margin: 6px 0; }
   .blk-src select { border: 1px solid var(--tea-border); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 13px; }
   .blk-src .set-hint { display: block; margin: 2px 0 0 22px; }
-  .blk-pos { color: var(--tea-green); font-size: 12px; }
+  .sc-items { margin-top: 8px; }
+  .sc-items .blk-item { background: #fff; border: 1px solid var(--tea-border); border-radius: 10px; padding: 6px 8px 6px 10px; }
+  .sc-kind { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: #efe8d8; color: var(--tea-muted); min-width: 64px; text-align: center; }
+  .sc-kind.cat { background: #eef3e6; color: var(--tea-green-dark); }
+  .sc-name { font-size: 13.5px; }
+  .sc-add { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .sc-add select { border: 1px solid var(--tea-border); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; background: #fff; }
   .blk-soon { background: #faf7ef; }
   .blk-soon .btn { opacity: .5; cursor: default; }
 </style>

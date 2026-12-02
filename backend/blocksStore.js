@@ -56,7 +56,10 @@ function defaults() {
       description: 'Проверенные вкусы для любого настроения.',
       source: 'featured', // featured — отмеченные «Популярные» в карточке чая; category; manual
       categoryId: null,
-      teaIds: [],
+      teaIds: [], // старый формат «вручную» (только чаи); теперь — items
+      // «Вручную»: карточки по порядку — категория (фото, описание, ссылка на
+      // её страницу) или чай. { type: 'category' | 'tea', id }
+      items: [],
       limit: 4,
       showAllCard: true,
     },
@@ -89,7 +92,10 @@ function merge(base, over) {
 function load() {
   try {
     const raw = JSON.parse(fs.readFileSync(BLOCKS_PATH, 'utf8'));
-    return { current: merge(defaults(), raw.current || {}), history: Array.isArray(raw.history) ? raw.history : [] };
+    const current = merge(defaults(), raw.current || {});
+    const sc = current.showcase;
+    if (!sc.items.length && sc.teaIds.length) sc.items = sc.teaIds.map((id) => ({ type: 'tea', id }));
+    return { current, history: Array.isArray(raw.history) ? raw.history : [] };
   } catch {
     return { current: defaults(), history: [] };
   }

@@ -332,3 +332,13 @@ textarea.field{resize:vertical;min-height:44px;}
 .pchat-form button{width:32px;height:32px;border-radius:50%;border:none;background:#22392B;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
 .pchat-note{font-size:10.5px;color:#9AA192;line-height:1.4;}
 .pchat-note a{color:#7A8273;}
+/* --- карточка категории на витрине главной (на 2 колонки) --- */
+.cat-card{grid-column:span 2;display:flex;border:1px solid #E3D9C2;border-radius:14px;background:#fff;overflow:hidden;text-decoration:none;color:inherit;min-width:0;transition:box-shadow .18s,transform .18s;}
+.cat-card:hover{box-shadow:0 8px 18px rgba(32,41,31,0.09);transform:translateY(-2px);}
+.cat-card-photo{flex:0 0 44%;min-height:180px;background-size:cover;background-position:center;background-color:#E3D9C2;}
+.cat-card-body{flex:1;min-width:0;padding:16px 18px;display:flex;flex-direction:column;gap:6px;}
+.cat-card-kicker{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#8A7A52;}
+.cat-card-name{font-size:24px;font-weight:700;line-height:1.15;color:#20291F;}
+.cat-card-desc{font-size:13.5px;line-height:1.5;color:#5B6357;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
+.cat-card-go{margin-top:auto;padding-top:8px;display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;color:#22392B;}
+@media (max-width:560px){.cat-card{flex-direction:column;}.cat-card-photo{flex:none;height:150px;min-height:0;}.cat-card-name{font-size:21px;}}
