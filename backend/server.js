@@ -11,6 +11,7 @@ const catalog = require('./catalogSync');
 const settings = require('./settingsStore');
 const notify = require('./notify');
 const blocks = require('./blocksStore');
+const linksStore = require('./linksStore');
 
 // Cookie посетителя: cg_vid — метка браузера (ставит assets/common.js),
 // tea_cid — id диалога с мастером (ставит чат на главной).
@@ -475,6 +476,194 @@ app.get('/go/id/:id', (req, res) => {
 app.get('/go/slug/:slug', (req, res) => {
   const t = store.getByOldSlug(req.params.slug);
   return t && t.slug ? res.redirect(301, teaPath(t)) : notFoundPage(res);
+});
+
+// --- ссылки с QR (админка → «Настройки» → «Ссылки и QR») ---
+// nginx отдаёт сюда /l/<код>. Ответ — маленькая страница со своим заголовком,
+// описанием и картинкой (их читают Telegram, WhatsApp, ВК для превью),
+// которая сразу переводит человека на цель с UTM-метками.
+const LINK_TARGETS = ['home', 'catalog', 'category', 'tea', 'url'];
+const SITE_DESCRIPTION = 'Каталог настоящего чая с мастером подбора: зелёный, чёрный, улун, пуэр и травяные сборы. Авторский магазин.';
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function plainText(s, max) {
+  const t = String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+function absUrl(p) {
+  if (!p) return null;
+  return /^https?:\/\//i.test(p) ? p : `${catalog.SITE_ORIGIN}/${String(p).replace(/^\/+/, '')}`;
+}
+
+// Куда ведёт цель и что показать в превью, если своё не задано.
+function linkTargetInfo(target) {
+  const t = target || { type: 'home' };
+  const site = { title: 'Чайный город', description: SITE_DESCRIPTION, imageUrl: 'assets/og-share.jpg' };
+  if (t.type === 'catalog') return { path: '/catalog.html', label: 'Каталог', ok: true, auto: { ...site, title: 'Каталог чая — Чайный город' } };
+  if (t.type === 'category') {
+    const c = t.id && store.getCategory(t.id);
+    if (!c || !c.active) return { path: '/catalog.html', label: c ? `Категория «${c.name}» (выключена → каталог)` : 'Категория удалена → каталог', ok: false, auto: site };
+    return { path: `/catalog/${c.id}`, label: `Категория «${c.name}»`, ok: true,
+      auto: { title: c.seoTitle || c.name, description: c.seoDescription || plainText(c.description, 200) || site.description, imageUrl: c.imageUrl || site.imageUrl } };
+  }
+  if (t.type === 'tea') {
+    const tea = t.id && store.getById(t.id);
+    if (!tea || !tea.slug) return { path: '/catalog.html', label: 'Чай удалён → каталог', ok: false, auto: site };
+    return { path: teaPath(tea), label: `Чай «${tea.name}»`, ok: true,
+      auto: { title: tea.name, description: tea.seoDescription || plainText(tea.shortDescription, 200) || plainText(tea.description, 200) || site.description, imageUrl: tea.imageUrl || site.imageUrl } };
+  }
+  if (t.type === 'url' && t.url) return { path: t.url, label: t.url, ok: true, auto: site };
+  return { path: '/', label: 'Главная', ok: true, auto: site };
+}
+
+const UTM_KEYS = ['source', 'medium', 'campaign', 'content', 'term'];
+function linkDestination(link) {
+  const info = linkTargetInfo(link.target);
+  let u;
+  try { u = new URL(info.path, `${catalog.SITE_ORIGIN}/`); } catch { u = new URL('/', `${catalog.SITE_ORIGIN}/`); }
+  const utm = link.utm || {};
+  for (const k of UTM_KEYS) {
+    const v = k === 'campaign' ? (utm.campaign || link.id) : utm[k];
+    if (v) u.searchParams.set(`utm_${k}`, v);
+  }
+  return u.toString();
+}
+
+function linkOut(link) {
+  const info = linkTargetInfo(link.target);
+  return {
+    ...link,
+    url: `${catalog.SITE_ORIGIN}/l/${link.id}`,
+    destination: linkDestination(link),
+    targetLabel: info.label,
+    targetOk: info.ok,
+    auto: info.auto,
+    preview: {
+      title: link.title || info.auto.title,
+      description: link.description || info.auto.description,
+      imageUrl: link.imageUrl || info.auto.imageUrl,
+    },
+    clicks7: linksStore.clicksLastDays(link, 7),
+    clicks30: linksStore.clicksLastDays(link, 30),
+  };
+}
+
+// Сборщики превью и роботы — не люди, переходом не считаем.
+const BOT_UA = /bot|crawl|spider|preview|facebookexternalhit|vkshare|whatsapp|viber|skype|slack|discord|yandex|google|bing|curl|wget|python|okhttp|go-http|java\/|headless|lighthouse/i;
+
+app.get('/go/l/:code', (req, res) => {
+  const link = linksStore.get(req.params.code);
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Robots-Tag', 'noindex');
+  if (!link || !link.active) return res.redirect(302, '/');
+  const ua = String(req.get('user-agent') || '');
+  if (req.method === 'GET' && ua && !BOT_UA.test(ua)) linksStore.registerClick(link);
+  const o = linkOut(link);
+  const dest = o.destination;
+  const img = absUrl(o.preview.imageUrl);
+  res.type('html').send(`<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(o.preview.title)}</title>
+<meta name="description" content="${escHtml(o.preview.description)}">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Чайный город">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="${escHtml(o.preview.title)}">
+<meta property="og:description" content="${escHtml(o.preview.description)}">
+<meta property="og:url" content="${escHtml(o.url)}">
+${img ? `<meta property="og:image" content="${escHtml(img)}">\n<meta name="twitter:image" content="${escHtml(img)}">\n` : ''}<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escHtml(o.preview.title)}">
+<meta name="twitter:description" content="${escHtml(o.preview.description)}">
+<meta http-equiv="refresh" content="0;url=${escHtml(dest)}">
+<script>location.replace(${JSON.stringify(dest).replace(/</g, '\\u003c')});</script>
+</head>
+<body style="font-family:sans-serif;text-align:center;padding:60px 20px;background:#F4EFE2;color:#22392B">
+<p style="font-size:18px">${escHtml(o.preview.title)}</p>
+<p><a href="${escHtml(dest)}" style="color:#22392B">Перейти</a></p>
+</body></html>`);
+});
+
+app.get('/api/admin/links', requireApiKey, (_req, res) => {
+  res.json({ origin: catalog.SITE_ORIGIN, links: linksStore.getAll().map(linkOut) });
+});
+
+// Что подставится в превью по умолчанию для каждой возможной цели — админка
+// показывает это сразу, пока выбираешь, куда ведёт ссылка.
+app.get('/api/admin/links/targets', requireApiKey, (_req, res) => {
+  const teas = store.getAll().filter((t) => t.slug).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ru'))
+    .map((t) => ({ id: t.id, name: t.name, auto: linkTargetInfo({ type: 'tea', id: t.id }).auto }));
+  const categories = store.getCategories().map((c) => ({ id: c.id, name: c.name, active: !!c.active, auto: linkTargetInfo({ type: 'category', id: c.id }).auto }));
+  res.json({
+    origin: catalog.SITE_ORIGIN, teas, categories,
+    home: linkTargetInfo({ type: 'home' }).auto, catalog: linkTargetInfo({ type: 'catalog' }).auto,
+  });
+});
+
+const LinkSchema = z.object({
+  id: z.string().trim().toLowerCase().max(40).regex(linksStore.CODE_RE, 'адрес ссылки: латиница, цифры и дефисы').optional().or(z.literal('')),
+  name: z.string().trim().max(120).optional(),
+  title: z.string().trim().max(150).optional(),
+  description: z.string().trim().max(300).optional(),
+  imageUrl: z.string().trim().max(500).nullable().optional(),
+  active: z.boolean().optional(),
+  target: z.object({
+    type: z.enum(LINK_TARGETS),
+    id: z.string().max(100).optional(),
+    url: z.string().trim().max(1000).optional(),
+  }).optional(),
+  utm: z.object(Object.fromEntries(UTM_KEYS.map((k) => [k, z.string().trim().max(100).optional()]))).optional(),
+});
+
+app.post('/api/admin/links', requireApiKey, (req, res) => {
+  const parsed = LinkSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'validation_failed', details: parsed.error.issues });
+  const fail = (p, message) => res.status(400).json({ error: 'validation_failed', details: [{ path: [p], message }] });
+  let { id, target, utm, ...patch } = parsed.data;
+  // Новая ссылка — isNew: true (адрес свой или пустой → случайный);
+  // иначе правим существующую, адрес у неё не меняется (он уже может быть в QR).
+  const isNew = req.body.isNew === true || !id;
+  const existing = isNew ? null : linksStore.get(id);
+  if (isNew) {
+    if (id && linksStore.get(id)) return fail('id', 'Такой адрес уже занят');
+    if (!id) id = linksStore.newCode();
+  } else if (!existing) return res.status(404).json({ error: 'not_found' });
+
+  if (target) {
+    if (target.type === 'category' && !(target.id && store.getCategory(target.id))) return fail('target', 'Выберите категорию');
+    if (target.type === 'tea' && !(target.id && store.getById(target.id))) return fail('target', 'Выберите чай');
+    if (target.type === 'url') {
+      const u = String(target.url || '');
+      if (!/^https?:\/\/[^\s]+$/i.test(u) && !/^\/[^\s/][^\s]*$|^\/$/.test(u)) return fail('target', 'Ссылка должна начинаться с https:// или с / (адрес на этом сайте)');
+    }
+    patch.target = target.type === 'url' ? { type: 'url', url: target.url }
+      : (target.type === 'tea' || target.type === 'category') ? { type: target.type, id: target.id } : { type: target.type };
+  }
+  if (utm) patch.utm = Object.fromEntries(UTM_KEYS.filter((k) => utm[k]).map((k) => [k, utm[k]]));
+  if (patch.imageUrl !== undefined && patch.imageUrl !== null && !/^assets\/links\/[A-Za-z0-9._-]+$/.test(patch.imageUrl)) delete patch.imageUrl;
+  const saved = linksStore.upsert(id, patch);
+  res.status(existing ? 200 : 201).json(linkOut(saved));
+});
+
+app.post('/api/admin/links/:id/image', requireApiKey,
+  express.raw({ type: Object.keys(IMAGE_TYPES), limit: '10mb' }),
+  (req, res) => {
+    const link = linksStore.get(req.params.id);
+    if (!link) return res.status(404).json({ error: 'not_found' });
+    const ext = Buffer.isBuffer(req.body) ? sniffImage(req.body) : null;
+    if (!ext) return res.status(400).json({ error: 'not_an_image' });
+    const rel = saveUpload('links', `${link.id}-${Date.now().toString(36)}.${ext}`, req.body);
+    if (!rel) return res.status(500).json({ error: 'write_failed' });
+    res.json(linkOut(linksStore.upsert(link.id, { imageUrl: rel })));
+  });
+
+app.delete('/api/admin/links/:id', requireApiKey, (req, res) => {
+  if (!linksStore.remove(req.params.id)) return res.status(404).json({ error: 'not_found' });
+  res.status(204).end();
 });
 
 // Счётчик нажатий «Купить» (assets/common.js: buyClick). Эндпоинт был добавлен

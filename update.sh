@@ -68,7 +68,7 @@ systemctl restart chainy-gorod-backend
 for i in $(seq 1 15); do curl -fsS http://127.0.0.1:4000/api/health >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://127.0.0.1:4000/api/health >/dev/null || { journalctl -u chainy-gorod-backend -n 20 --no-pager; echo "Бэкенд не поднялся — верните $BE/server.js.bak-$STAMP" >&2; exit 1; }
 
-step "nginx: ссылки /tea/ и /t/, лимит для фото в админке"
+step "nginx: ссылки /tea/, /t/ и /l/, лимит для фото в админке"
 install -m 644 "$HERE/deploy/nginx-tea-routes.conf" /etc/nginx/snippets/chaygorod-tea-routes.conf
 cp -p "$NGX" "/root/gorodchaya.conf.bak-$STAMP"
 grep -q 'chaygorod-tea-routes.conf' "$NGX" || \
@@ -95,6 +95,7 @@ FIRST="$(curl -s http://127.0.0.1:4000/api/teas | python3 -c 'import json,sys; t
 SLUG="${FIRST% *}"; NUM="${FIRST#* }"
 printf '  %-40s %s\n' "Страница /tea/$SLUG (ждём 200)" "$(code -k -H 'Host: gorodchaya.ru' "https://127.0.0.1/tea/$SLUG")"
 printf '  %-40s %s\n' "Короткая /t/$NUM (ждём 301)" "$(code -k -H 'Host: gorodchaya.ru' "https://127.0.0.1/t/$NUM")"
+printf '  %-40s %s\n' "Ссылка /l/ без кода в базе (ждём 302)" "$(code -k -H 'Host: gorodchaya.ru' https://127.0.0.1/l/proverka-net)"
 printf '  %-40s %s\n' "Админка без пароля (ждём 401)" "$(code -k -H 'Host: gorodchaya.ru' 'https://127.0.0.1/admin/?tab=products')"
 printf '  %-40s %s\n' "Политика (ждём 200)" "$(code -k -H 'Host: gorodchaya.ru' https://127.0.0.1/privacy.html)"
 echo "Готово. Оператор: $OPERATOR, почта: $EMAIL"

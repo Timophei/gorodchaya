@@ -134,6 +134,7 @@ require __DIR__ . '/products.php';
 require __DIR__ . '/settings.php';
 require __DIR__ . '/categories.php';
 require __DIR__ . '/blocks.php';
+require __DIR__ . '/links.php';
 
 // ---------- Параметры запроса ----------
 
@@ -557,7 +558,9 @@ function orderPersonKey(array $o): ?string
 // ---------- Продукты: обработка до вывода (там бывают редиректы и JSON) ----------
 
 $productsState = $tab === 'products' ? productsHandle() : null;
-$settingsState = $tab === 'settings' ? settingsHandle() : null;
+// «Настройки» делятся на два раздела: магазин (доставка, бот, DaData) и «Ссылки и QR».
+$settingsSec = ($tab === 'settings' && ($_GET['sec'] ?? '') === 'links') ? 'links' : 'main';
+$settingsState = $tab === 'settings' ? ($settingsSec === 'links' ? linksHandle() : settingsHandle()) : null;
 $categoriesState = $tab === 'categories' ? categoriesHandle() : null;
 $blocksState = $tab === 'blocks' ? blocksHandle() : null;
 
@@ -769,14 +772,14 @@ header('Cache-Control: no-store');
         <?php elseif ($tab === 'blocks'): ?>
           <div class="sub"><?= $blocksState['block'] !== null ? 'Блок: ' . esc($blocksState['names'][$blocksState['block']] ?? '') : 'Блоки сайта и история изменений' ?></div>
         <?php elseif ($tab === 'settings'): ?>
-          <div class="sub">Доставка, уведомления, подсказки адреса</div>
+          <div class="sub"><?= $settingsSec === 'links' ? 'Ссылки с QR, превью и UTM-метками' : 'Доставка, уведомления, подсказки адреса' ?></div>
         <?php elseif ($tab === 'users'): ?>
           <div class="sub"><?= $userKey !== null ? 'Карточка пользователя' : 'Пользователей: ' . count($people) ?></div>
         <?php else: ?>
           <div class="sub">Заказов: <?= count($orders) ?></div>
         <?php endif; ?>
       </div>
-      <div class="sub"><a href="?tab=<?= esc($tab) ?><?= $userKey !== null ? '&u=' . esc($userKey) : '' ?>">обновить</a></div>
+      <div class="sub"><a href="?tab=<?= esc($tab) ?><?= $userKey !== null ? '&u=' . esc($userKey) : '' ?><?= $tab === 'settings' && $settingsSec === 'links' ? '&sec=links' : '' ?>">обновить</a></div>
     </div>
     <div class="tabs">
       <a class="tab <?= $tab === 'dialogs' ? 'active' : '' ?>" href="?tab=dialogs">Диалоги</a>
@@ -948,8 +951,12 @@ header('Cache-Control: no-store');
 
 <?php elseif ($tab === 'settings'): ?>
 
-  <?= settingsCss() ?>
-  <?php settingsRender($settingsState); ?>
+  <?= settingsCss() ?><?= categoriesCss() ?><?= linksCss() ?>
+  <nav class="set-subtabs">
+    <a href="?tab=settings" class="<?= $settingsSec === 'main' ? 'on' : '' ?>">Магазин</a>
+    <a href="?tab=settings&sec=links" class="<?= $settingsSec === 'links' ? 'on' : '' ?>">Ссылки и QR</a>
+  </nav>
+  <?php $settingsSec === 'links' ? linksRender($settingsState) : settingsRender($settingsState); ?>
 
 <?php elseif ($tab === 'users'): ?>
 
